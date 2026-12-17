@@ -1,7 +1,19 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-const text = file => readFile(new URL(`../../../${file}`, import.meta.url), "utf8");
+const text = async file =>
+  (await readFile(new URL(`../../../${file}`, import.meta.url), "utf8")).replaceAll("\r\n", "\n");
+
+// Limit a check to the named block, so the same guard in a later block cannot satisfy it.
+function block(source, start, end) {
+  const from = source.indexOf(start);
+  assert.ok(from >= 0 && source.indexOf(start, from + 1) < 0, `${start} must occur exactly once`);
+  const length = source.slice(from).search(end);
+  assert.ok(length >= 0, `End of ${start} was not found`);
+  return source.slice(from, from + length);
+}
+const functionBlock = (source, name) => block(source, `function ${name}(`, /\n\}/);
+const registrationBlock = (source, start) => block(source, start, /\n {2}\}?\);/);
 
 test("file and PNG handlers share publication and lifetime policies rather than per-operation quit listeners", async () => {
   for (const file of ["src/electron/annotation-files.ts", "src/electron/annotation-export.ts"]) {
@@ -10,6 +22,11 @@ test("file and PNG handlers share publication and lifetime policies rather than 
     assert.match(source, /lifetime\.watch\(controller, \["hide", "minimize", "closed"\]\)/);
     assert.doesNotMatch(source, /before-quit|app\.quit\(/);
   }
+});
+test("clipboard copies and PNG files are both published through the I/O lifetime", async () => {
+  const source = await text("src/electron/annotation-export.ts");
+  assert.match(source, /lifetime\.publish\(options\.gate, \(\) => clipboard\.write\(/);
+  assert.match(source, /lifetime\.publish\(options\.gate, \(\) => writePngFile\(/);
 });
 test("native save handlers normalize an omitted extension before strict writers", async () => {
   for (const file of ["src/electron/annotation-files.ts", "src/electron/annotation-export.ts"]) {
@@ -38,7 +55,8 @@ test("text input suppression runs before native fallback tool shortcuts and refr
   const fallback = input.indexOf("if (fallbackToolCombinations.has(combination))");
   assert.ok(suppressed >= 0 && fallback >= 0 && suppressed < fallback);
   const main = await text("src/electron/main.ts");
-  assert.match(main, /function setControllerTextEditing[\s\S]*refreshToolShortcuts\(\);[\s\S]*refreshTransientAnnotationShortcuts\(\);/);
+  assert.match(functionBlock(main, "setControllerTextEditing"),
+    /refreshToolShortcuts\(\);[\s\S]*refreshTransientAnnotationShortcuts\(\);/);
   assert.match(main, /function refreshToolShortcuts[\s\S]*controllerTextEditing \|\| shuttingDown/);
 });
 test("existing text edit sessions stay isolated when the controller loses focus", async () => {
@@ -53,13 +71,10 @@ test("text editing locks every annotation document mutation boundary", async () 
   assert.match(main, /canUndo: !quitDialogOpen && !editingText/);
   assert.match(main, /canRedo: !quitDialogOpen && !editingText/);
   assert.match(main, /function setControllerTextEditing[\s\S]*if \(editing\) cancelActiveAnnotationGestures\(\);/);
-  assert.match(main, /function sendAnnotationCommand[\s\S]*displayRebuildInProgress \|\| quitDialogOpen \|\| controllerTextEditing \|\| textEdits\.current/);
-  assert.match(main, /annotation-gesture-begin[\s\S]*displayRebuildInProgress \|\|\s*controllerTextEditing \|\| textEdits\.current/);
+  assert.match(functionBlock(main, "sendAnnotationCommand"), /displayRebuildInProgress \|\| quitDialogOpen \|\| controllerTextEditing \|\| textEdits\.current/);
+  assert.match(registrationBlock(main, '"annotation-gesture-begin"'), /displayRebuildInProgress \|\|\s*controllerTextEditing \|\| textEdits\.current/);
   for (const handler of ["annotation-add-element", "annotation-remove-elements", "annotation-edit-selection"]) {
-    const index = main.indexOf(`"${handler}"`);
-    assert.ok(index >= 0, `Missing ${handler} handler`);
-    const boundary = main.slice(index, index + 2200);
-    assert.match(boundary, /controllerTextEditing \|\| textEdits\.current/,
+    assert.match(registrationBlock(main, `"${handler}"`), /controllerTextEditing \|\| textEdits\.current/,
       `${handler} must reject commits while text editing`);
   }
 });
@@ -78,21 +93,16 @@ test("normal quit treats active text editing and authoring as unsaved work", asy
 });
 test("text authoring blocks file and PNG operations that would discard local input", async () => {
   const main = await text("src/electron/main.ts");
-  const fileRegistration = main.indexOf("registerAnnotationFiles({");
-  const exportRegistration = main.indexOf("registerAnnotationExports({");
-  assert.ok(fileRegistration >= 0 && exportRegistration >= 0);
-  assert.match(main.slice(fileRegistration, fileRegistration + 1400), /unavailable: \(\) =>[\s\S]*annotationTool === "text"/);
-  assert.match(main.slice(exportRegistration, exportRegistration + 1000), /unavailable: \(\) =>[\s\S]*annotationTool === "text"/);
+  for (const registration of ["registerAnnotationFiles({", "registerAnnotationExports({"]) {
+    assert.match(registrationBlock(main, registration), /unavailable: \(\) =>[^\n]*annotationTool === "text"/);
+  }
 });
 test("text input locks native and custom controller window controls", async () => {
   const main = await text("src/electron/main.ts");
   assert.match(main, /function blocksControllerWindowActions\(\) \{\s*return annotationTool === "text" \|\| controllerTextEditing \|\| Boolean\(textEdits\.current\);/);
   assert.match(main, /controller\.setClosable\(enabled\);\s*controller\.setMinimizable\(enabled\);/);
   for (const channel of ["minimize-window", "hide-window"]) {
-    const index = main.indexOf(`"${channel}"`);
-    assert.ok(index >= 0, `Missing ${channel} handler`);
-    const boundary = main.slice(index, index + 700);
-    assert.match(boundary, /blocksControllerWindowActions\(\)/,
+    assert.match(registrationBlock(main, `"${channel}"`), /blocksControllerWindowActions\(\)/,
       `${channel} must preserve text input`);
   }
   assert.match(main, /function setAnnotationTool[\s\S]*annotationTool = tool;\s*refreshControllerWindowActions\(\);/);
