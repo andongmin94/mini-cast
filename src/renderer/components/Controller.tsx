@@ -143,7 +143,7 @@ export default function Controller() {
     recovered: false,
   });
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
-  const [settingsLoaded, setSettingsLoaded] = useState(!hasBridge);
+  const [loadedSettings, setLoadedSettings] = useState<Settings | null>(null);
 
   useEffect(() => {
     if (!hasBridge) return;
@@ -152,11 +152,15 @@ export default function Controller() {
     let settingsPushed = false;
     let annotationPushed = false;
     let saveStatusPushed = false;
+    const loadSettings = (saved: OverlaySettings) => {
+      const next = fromOverlaySettings(saved);
+      setLoadedSettings(next);
+      setSettings(next);
+    };
     const stopSettings = miniCast.onSettingsUpdated((saved) => {
       if (!active) return;
       settingsPushed = true;
-      setSettings(fromOverlaySettings(saved));
-      setSettingsLoaded(true);
+      loadSettings(saved);
     });
     const stopSaveStatus = miniCast.onSettingsSaveStatus((status) => {
       if (!active) return;
@@ -173,8 +177,7 @@ export default function Controller() {
       .getSettings()
       .then((saved) => {
         if (!active || settingsPushed) return;
-        setSettings(fromOverlaySettings(saved));
-        setSettingsLoaded(true);
+        loadSettings(saved);
       })
       .catch((error) => console.error("Failed to load settings:", error));
     void miniCast
@@ -212,10 +215,11 @@ export default function Controller() {
   }, [hasBridge]);
 
   useEffect(() => {
-    if (hasBridge && settingsLoaded) {
+    // Only local edits create a different object. Echoing a late snapshot can overwrite a newer save.
+    if (hasBridge && loadedSettings && settings !== loadedSettings) {
       miniCast.saveSettings(toOverlaySettings(settings));
     }
-  }, [hasBridge, settingsLoaded, settings]);
+  }, [hasBridge, loadedSettings, settings]);
 
   function set<K extends keyof Settings>(key: K, value: Settings[K]) {
     setSettings((current) => ({ ...current, [key]: value }));
