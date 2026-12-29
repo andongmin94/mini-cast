@@ -28,8 +28,8 @@ export async function verifyTransientTools(context: Context, displayId: number) 
     await context.activateTool(tool);
     await waitFor(()=>context.state().tool===tool,5000,"temporary tool activated");
     controller.hide();
-    if (tool === "laser" || tool === "fading-ink") await waitFor(async()=>Boolean(await query(
-      `document.querySelector('[data-annotation-transient="${tool}"]')`)),5000,"temporary surface mounted");
+    if (tool === "laser" || tool === "fading-ink") await waitFor(async()=>await query(
+      `Boolean(document.querySelector('[data-annotation-transient="${tool}"]'))`),5000,"temporary surface mounted");
   };
   const sample = async (x: number, y: number) => query(`(() => {
     const c=document.querySelector('[data-annotation-transient]'); if(!c)return null;
@@ -105,7 +105,7 @@ export async function verifyTransientTools(context: Context, displayId: number) 
   await draw();
   const loaded=new Promise<void>(resolve=>overlay.webContents.once("did-finish-load",()=>resolve()));
   overlay.webContents.reload(); await loaded; await ready();
-  await waitFor(async()=>Boolean(await query(`document.querySelector('[data-annotation-transient="fading-ink"]')`)),5000,"temporary surface reloads");
+  await waitFor(async()=>await query(`Boolean(document.querySelector('[data-annotation-transient="fading-ink"]'))`),5000,"temporary surface reloads");
   await waitFor(noTransientInk,2000,"reload discards temporary ink"); unchanged();
 
   await choose("laser"); await context.checkClickRouting(true); const p=at(320,240); await injectWindowsMouseMove(p.x,p.y);

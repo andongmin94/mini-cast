@@ -61,7 +61,7 @@ export async function verifyExistingTextEditing(context: Context, displayId: num
     const point = framePoint(element.points, (element.box.minX + element.box.maxX) / 2, (element.box.minY + element.box.maxY) / 2);
     const bounds = overlay.getContentBounds();
     await injectWindowsClick(Math.round(bounds.x + point.x), Math.round(bounds.y + point.y));
-    await waitFor(async () => Boolean(await overlayQuery(`document.querySelector('[data-selection-text-edit]:not(:disabled)')`)),
+    await waitFor(async () => await overlayQuery(`Boolean(document.querySelector('[data-selection-text-edit]:not(:disabled)'))`),
       5000, "one text enables re-edit");
     await clickElement("[data-selection-text-edit]", false);
     await waitFor(async () => Boolean(await query(`document.querySelector('[data-annotation-existing-text-editor] textarea') === document.activeElement`)),
@@ -91,7 +91,7 @@ export async function verifyExistingTextEditing(context: Context, displayId: num
   await nativeDialog("저장하지 않은 판서");
   await injectWindowsShortcut("Escape");
   await waitFor(() => controller.isEnabled(), 5000, "cancelled quit re-enables text editor");
-  await waitFor(async () => Boolean(await query(`document.querySelector('[data-annotation-existing-text-editor]')`)),
+  await waitFor(async () => await query(`Boolean(document.querySelector('[data-annotation-existing-text-editor]'))`),
     5000, "cancelled quit preserves text editor");
   assert.ok(await query(`miniCast.getAnnotationTextEdit()`), "Cancelled quit lost the active text edit session");
   assert.deepEqual(state(), isolated, "Cancelled quit changed the edited document");

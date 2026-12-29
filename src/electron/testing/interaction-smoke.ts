@@ -438,7 +438,7 @@ export function createSmokeChecks(context: SmokeContext) {
           return { trace:window.__miniCastToolTrace, notice:document.querySelector('[data-annotation-notice]')?.textContent,
             canvas:{ width:canvas?.clientWidth, height:canvas?.clientHeight, active:canvas?.dataset.activeGesture,
               cursor:canvas?.style.cursor, pointerEvents:canvas?.style.pointerEvents },
-            root:document.querySelector('[data-mini-cast-overlay]')?.dataset };
+            root:{...document.querySelector('[data-mini-cast-overlay]')?.dataset} };
         })()`);
         console.error('SHAPE_INPUT_DIAGNOSTIC', JSON.stringify({ tool, start, end,
           controller:controller.getBounds(), overlay:inputWindow.getBounds(), state:context.state(),
@@ -526,14 +526,14 @@ export function createSmokeChecks(context: SmokeContext) {
     const movedCenter = { x: center.x + delta.x, y: center.y + delta.y };
     const query = (expression: string) => target.webContents.executeJavaScript(expression);
     const ready = async () => {
-      await waitFor(async () => Boolean(await query(`document.querySelector('[data-annotation-selection-busy="false"]')`)),
+      await waitFor(async () => await query(`Boolean(document.querySelector('[data-annotation-selection-busy="false"]'))`),
         5000, "selection transaction settled");
       await waitFor(async () => Number(await query(`document.querySelector('[data-mini-cast-overlay]')?.dataset.annotationRevision`)) ===
         annotationHistory.getSnapshot(displayId).revision, 5000, "selection document reaches renderer");
     };
     await ready();
     await injectWindowsClick(center.x, center.y);
-    await waitFor(async () => Boolean(await query(`document.querySelector('[data-annotation-selection-count="1"]')`)),
+    await waitFor(async () => await query(`Boolean(document.querySelector('[data-annotation-selection-count="1"]'))`),
       5000, "object selected by native click");
     if (annotationHistory.getSnapshot(displayId).revision !== original.revision) throw new Error("Selection click changed history");
     await injectWindowsDrag(center.x, center.y, movedCenter.x, movedCenter.y);
@@ -558,9 +558,9 @@ export function createSmokeChecks(context: SmokeContext) {
     try {
       await injectWindowsMouseButton(movedCenter.x, movedCenter.y, true);
       await injectWindowsMouseMove(movedCenter.x + 25, movedCenter.y + 15);
-      await waitFor(async () => Boolean(await query("document.querySelector('[data-active-gesture]')")), 5000, "held selection drag");
+      await waitFor(async () => await query("Boolean(document.querySelector('[data-active-gesture]'))"), 5000, "held selection drag");
       await shortcutCommand("undo");
-      await waitFor(async () => !(await query("document.querySelector('[data-active-gesture]')")), 5000, "Undo cancels selection preview");
+      await waitFor(async () => !await query("Boolean(document.querySelector('[data-active-gesture]'))"), 5000, "Undo cancels selection preview");
       if (annotationHistory.getSnapshot(displayId).revision !== revisionBeforeCancel) throw new Error("Held selection Undo changed committed history");
     } finally {
       await injectWindowsMouseButton(movedCenter.x + 25, movedCenter.y + 15, false);
