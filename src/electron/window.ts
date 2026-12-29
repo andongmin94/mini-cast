@@ -194,7 +194,7 @@ export async function createWindow(
     hideMainWindow();
   });
   mainWindow.on("query-session-end", (event) => {
-    let blocked = false;
+    let blocked: boolean;
     try {
       blocked = shouldBlockSessionEnd?.() ?? false;
     } catch {
